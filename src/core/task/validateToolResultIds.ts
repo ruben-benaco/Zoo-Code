@@ -1,6 +1,7 @@
 import { Anthropic } from "@anthropic-ai/sdk"
 import { TelemetryService } from "@roo-code/telemetry"
 import { findLastIndex } from "../../shared/array"
+import { hoistToolResultsToFront } from "./hoistToolResultsToFront"
 
 /**
  * Custom error class for tool result ID mismatches.
@@ -42,6 +43,7 @@ export class MissingToolResultError extends Error {
  * - Message editing scenarios
  * - Resume/delegation scenarios
  * - Missing tool_result blocks for tool_use calls
+ * - tool_result blocks interleaved with other block types
  *
  * @param userMessage - The user message being added to history
  * @param apiConversationHistory - The conversation history to find the previous assistant message from
@@ -99,12 +101,15 @@ export function validateAndFixToolResultIds(
 		return true
 	})
 
+	// Hoist tool_results ahead of any interleaved image/text blocks.
+	const hoistedContent = hoistToolResultsToFront(deduplicatedContent)
+
 	userMessage = {
 		...userMessage,
-		content: deduplicatedContent,
+		content: hoistedContent,
 	}
 
-	toolResults = deduplicatedContent.filter(
+	toolResults = hoistedContent.filter(
 		(block): block is Anthropic.ToolResultBlockParam => block.type === "tool_result",
 	)
 

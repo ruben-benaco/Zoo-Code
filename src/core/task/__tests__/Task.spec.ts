@@ -568,6 +568,236 @@ describe("Cline", () => {
 			])
 			expect(task.messageCounts).toEqual({ user: 1, assistant: 1 })
 		})
+
+		// A `max_tokens` empty turn is a configuration problem the provider already named,
+		// not a transient fault: the request was fully billed, so retrying re-spends a whole
+		// output budget to reproduce it. Reported on the FIRST occurrence and never retried.
+		describe("output-token cap", () => {
+			async function createTaskWithAutoRetries() {
+				const task = new Task({
+					provider: mockProvider,
+					apiConfiguration: mockApiConfig,
+					task: "test task",
+					startTask: false,
+				})
+				vi.spyOn(mockProvider, "getState").mockResolvedValue(
+					providerStateWith({ autoApprovalEnabled: true, requestDelaySeconds: 0 }),
+				)
+				vi.spyOn(task.diffViewProvider, "reset").mockResolvedValue(undefined)
+				// After the report the task waits for the user; ending the task here ends the test.
+				vi.spyOn(task, "ask").mockResolvedValue({ response: "noButtonClicked" } satisfies TaskAskResult)
+				return task
+			}
+
+			function spyOnSay(task: Task) {
+				const sayCalls: Array<{ type: string; text?: string }> = []
+				const originalSay = task.say.bind(task)
+				vi.spyOn(task, "say").mockImplementation(async (type, text, ...rest) => {
+					sayCalls.push({ type, text })
+					return originalSay(type, text, ...rest)
+				})
+				return sayCalls
+			}
+
+			it("reports the token cap on the first occurrence instead of retrying silently", async () => {
+				const task = await createTaskWithAutoRetries()
+				const sayCalls = spyOnSay(task)
+				const attemptApiRequestSpy = vi
+					.spyOn(task, "attemptApiRequest")
+					.mockImplementation(() => stream([{ type: "stop_reason", reason: "max_tokens" }]))
+				const backoffSpy = vi.spyOn(getTaskTestAccess(task), "backoffAndAnnounce")
+
+				const result = await task.recursivelyMakeClineRequests([{ type: "text", text: "do the thing" }])
+
+				expect(result).toBe(true)
+				expect(attemptApiRequestSpy).toHaveBeenCalledTimes(1)
+				expect(backoffSpy).not.toHaveBeenCalled()
+				expect(sayCalls.some((call) => call.text === "MODEL_OUTPUT_TOKEN_CAP")).toBe(true)
+				// The generic marker would misattribute a config problem to the provider.
+				expect(sayCalls.some((call) => call.text === "MODEL_NO_ASSISTANT_MESSAGES")).toBe(false)
+			})
+
+			it("records a synthetic assistant turn so history stays alternating", async () => {
+				const task = await createTaskWithAutoRetries()
+				vi.spyOn(task, "attemptApiRequest").mockImplementation(() =>
+					stream([{ type: "stop_reason", reason: "max_tokens" }]),
+				)
+
+				await task.recursivelyMakeClineRequests([{ type: "text", text: "do the thing" }])
+
+				// The user message is kept, so an assistant turn must follow it or a later
+				// continuation would send two consecutive user messages.
+				expect(task.apiConversationHistory).toMatchObject([
+					{
+						role: "user",
+						content: expect.arrayContaining([
+							expect.objectContaining({ type: "text", text: "do the thing" }),
+						]),
+					},
+					{
+						role: "assistant",
+						content: [
+							{ type: "text", text: "Failure: I ran out of output tokens before producing a response." },
+						],
+					},
+				])
+				expect(task.messageCounts).toEqual({ user: 1, assistant: 1 })
+			})
+
+			it("does not offer to repeat the request when auto-approval is off", async () => {
+				const task = await createTaskWithManualRetries()
+				const askSpy = vi
+					.spyOn(task, "ask")
+					.mockResolvedValue({ response: "noButtonClicked" } satisfies TaskAskResult)
+				const attemptApiRequestSpy = vi
+					.spyOn(task, "attemptApiRequest")
+					.mockImplementation(() => stream([{ type: "stop_reason", reason: "max_tokens" }]))
+
+				await task.recursivelyMakeClineRequests([{ type: "text", text: "do the thing" }])
+
+				expect(askSpy.mock.calls.map(([type]) => type)).toEqual(["resume_task"])
+				expect(attemptApiRequestSpy).toHaveBeenCalledTimes(1)
+			})
+
+			// Providers report the cap in two ways: a `stop_reason` chunk on a stream that ends normally, or
+			// an `OutputTokenLimitError` (Bedrock after its `stop_reason` chunk, OpenAI Responses without one).
+			// All of them must end in the same report. If upstream routes the error elsewhere, these fail.
+			describe.each<{ name: string; capped: () => AsyncGenerator<ApiStreamChunk> }>([
+				{
+					name: "a stop reason only",
+					capped: async function* () {
+						yield { type: "reasoning", text: "Still thinking" }
+						yield { type: "stop_reason", reason: "max_tokens" }
+						yield { type: "usage", inputTokens: 2, outputTokens: 8192 }
+					},
+				},
+				{
+					name: "a stop reason and OutputTokenLimitError",
+					capped: async function* () {
+						yield { type: "reasoning", text: "Still thinking" }
+						yield { type: "stop_reason", reason: "max_tokens" }
+						yield { type: "usage", inputTokens: 2, outputTokens: 8192 }
+						throw new OutputTokenLimitError()
+					},
+				},
+				{
+					name: "OutputTokenLimitError only",
+					capped: async function* () {
+						yield { type: "reasoning", text: "Still thinking" }
+						yield { type: "usage", inputTokens: 2, outputTokens: 8192 }
+						throw new OutputTokenLimitError()
+					},
+				},
+			])("reported as $name", ({ capped }) => {
+				it("reports the cap and sends nothing until the user answers", async () => {
+					const task = await createTaskWithAutoRetries()
+					const sayCalls = spyOnSay(task)
+					let requestsBeforeAnswer: number | undefined
+					const attemptApiRequestSpy = vi.spyOn(task, "attemptApiRequest").mockImplementation(capped)
+					const askSpy = vi.spyOn(task, "ask").mockImplementation(async () => {
+						requestsBeforeAnswer = attemptApiRequestSpy.mock.calls.length
+						return { response: "noButtonClicked" } satisfies TaskAskResult
+					})
+
+					// The whole task loop: a report that only returned to it would be followed by a new request.
+					await getTaskTestAccess(task).initiateTaskLoop([{ type: "text", text: "do the thing" }])
+
+					expect(requestsBeforeAnswer).toBe(1)
+					expect(attemptApiRequestSpy).toHaveBeenCalledTimes(1)
+					expect(askSpy.mock.calls.map(([type]) => type)).toEqual(["resume_task"])
+					const markers = sayCalls.filter((call) => call.text?.startsWith("MODEL_OUTPUT_TOKEN_CAP"))
+					expect(markers).toHaveLength(1)
+
+					// The billed tokens stay visible, and the row does not show a second error.
+					const requestRow = task.clineMessages.find((message) => message.say === "api_req_started")
+					const requestInfo = JSON.parse(requireDefined(requestRow?.text))
+					expect(requestInfo).toMatchObject({ tokensIn: 2, tokensOut: 8192 })
+					expect(requestInfo.streamingFailedMessage).toBeUndefined()
+				})
+
+				it("continues with the user's message after the report", async () => {
+					const task = await createTaskWithAutoRetries()
+					vi.spyOn(task, "ask").mockResolvedValue({
+						response: "messageResponse",
+						text: "use smaller steps",
+					} satisfies TaskAskResult)
+					let secondRequestHistory: ApiMessage[] | undefined
+					vi.spyOn(task, "attemptApiRequest")
+						.mockImplementationOnce(capped)
+						.mockImplementation(() => {
+							secondRequestHistory = structuredClone(task.apiConversationHistory)
+							throw new Error("stop after the second request")
+						})
+
+					await task.recursivelyMakeClineRequests([{ type: "text", text: "do the thing" }])
+
+					expect(secondRequestHistory?.map((message) => message.role)).toEqual(["user", "assistant", "user"])
+					expect(JSON.stringify(secondRequestHistory?.[2].content)).toContain("use smaller steps")
+				})
+			})
+
+			it("continues without a message when the user only selects Continue", async () => {
+				const task = await createTaskWithAutoRetries()
+				vi.spyOn(task, "ask").mockResolvedValue({ response: "yesButtonClicked" } satisfies TaskAskResult)
+				const attemptApiRequestSpy = vi
+					.spyOn(task, "attemptApiRequest")
+					.mockImplementationOnce(() => stream([{ type: "stop_reason", reason: "max_tokens" }]))
+					.mockImplementation(() => {
+						throw new Error("stop after the second request")
+					})
+
+				await task.recursivelyMakeClineRequests([{ type: "text", text: "do the thing" }])
+
+				expect(attemptApiRequestSpy).toHaveBeenCalledTimes(2)
+				expect(JSON.stringify(task.apiConversationHistory.at(-1)?.content)).toContain("Continue with the task")
+			})
+
+			it.each(["MAX_TOKENS", "maxTokens", "max_output_tokens"])(
+				"recognizes the provider spelling %s",
+				async (reason) => {
+					const task = await createTaskWithAutoRetries()
+					const sayCalls = spyOnSay(task)
+					vi.spyOn(task, "attemptApiRequest").mockImplementation(() =>
+						stream([{ type: "stop_reason", reason }]),
+					)
+
+					await task.recursivelyMakeClineRequests([{ type: "text", text: "do the thing" }])
+
+					expect(sayCalls.some((call) => call.text === "MODEL_OUTPUT_TOKEN_CAP")).toBe(true)
+				},
+			)
+
+			it("keeps a stop reason from making an empty turn look answered", async () => {
+				// If `stop_reason` ever counted as assistant content the empty-response path
+				// would go silent and this whole branch would stop being reachable.
+				const task = await createTaskWithAutoRetries()
+				const sayCalls = spyOnSay(task)
+				vi.spyOn(task, "attemptApiRequest").mockImplementation(() =>
+					stream([{ type: "stop_reason", reason: "max_tokens" }]),
+				)
+
+				await task.recursivelyMakeClineRequests([{ type: "text", text: "do the thing" }])
+
+				expect(sayCalls.some((call) => call.text === "MODEL_OUTPUT_TOKEN_CAP")).toBe(true)
+			})
+
+			it("leaves the grace retry intact for an empty turn with another stop reason", async () => {
+				const task = await createTaskWithAutoRetries()
+				const sayCalls = spyOnSay(task)
+				const attemptApiRequestSpy = vi
+					.spyOn(task, "attemptApiRequest")
+					.mockImplementationOnce(() => stream([{ type: "stop_reason", reason: "end_turn" }]))
+					.mockImplementationOnce(() => stream([{ type: "text", text: "retry succeeded" }]))
+					.mockImplementation(() => {
+						throw new Error("stop after retry response")
+					})
+
+				await task.recursivelyMakeClineRequests([{ type: "text", text: "do the thing" }])
+
+				expect(attemptApiRequestSpy.mock.calls.length).toBeGreaterThan(1)
+				expect(sayCalls.some((call) => call.text === "MODEL_OUTPUT_TOKEN_CAP")).toBe(false)
+			})
+		})
 	})
 
 	describe("cache-write TTL split in telemetry", () => {

@@ -725,6 +725,24 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 	// Native tool call streaming state (track which index each tool is at)
 	private streamingToolCallIndices: Map<string, number> = new Map()
 
+	// Stop reasons the provider reported for the current request
+	private stopReasons: string[] = []
+
+	/**
+	 * Whether the provider ended the turn because it hit the output-token cap.
+	 *
+	 * Unlike other empty-turn causes this is a configuration problem, not a transient
+	 * fault: the request was fully billed, so resending identical input reproduces it
+	 * while spending another output budget. Callers report it and wait for the user.
+	 */
+	private reportedOutputTokenCap(): boolean {
+		return this.stopReasons.some((reason) => {
+			// Providers spell it max_tokens, MAX_TOKENS, maxTokens or max_output_tokens.
+			const normalized = reason.toLowerCase().replace(/[^a-z]/g, "")
+			return normalized === "maxtokens" || normalized === "maxoutputtokens"
+		})
+	}
+
 	// Cached model info for current streaming session (set at start of each API request)
 	// This prevents excessive getModel() calls during tool execution
 	cachedStreamingModel?: { id: string; info: ModelInfo }
@@ -4316,6 +4334,7 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 				this.pendingWork = null
 				// No legacy text-stream tool parser.
 				this.streamingToolCallIndices.clear()
+				this.stopReasons = []
 				const nativeToolCallParserScope = NativeToolCallParser.createScope()
 
 				await this.diffViewProvider.reset()
@@ -4350,10 +4369,26 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						return signal ? detachOnAbort(pending, signal) : pending
 					}
 
-					let item = await nextChunkWithAbort()
+					const streamEnd: IteratorReturnResult<undefined> = { done: true, value: undefined }
+					// Raised after the loop, because the loop handles each chunk only once the next one arrived:
+					// throwing at once would lose the last chunk, which on Bedrock is the usage of this billed turn.
+					let outputTokenLimitError: OutputTokenLimitError | undefined
+					const nextChunkOrLimit = async () => {
+						try {
+							return await nextChunkWithAbort()
+						} catch (error) {
+							if (error instanceof OutputTokenLimitError) {
+								outputTokenLimitError = error
+								return streamEnd
+							}
+							throw error
+						}
+					}
+
+					let item = await nextChunkOrLimit()
 					while (!item.done) {
 						const chunk = item.value
-						item = await nextChunkWithAbort()
+						item = await nextChunkOrLimit()
 						if (!chunk) {
 							// Sometimes chunk is undefined, no idea that can cause
 							// it, but this workaround seems to fix it.
@@ -4361,6 +4396,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						}
 
 						switch (chunk.type) {
+							case "stop_reason":
+								// Diagnostic only: must not make an empty turn look answered.
+								this.stopReasons.push(chunk.reason)
+								break
 							case "reasoning": {
 								reasoningMessage += chunk.text
 								// Only apply formatting if the message contains sentence-ending punctuation followed by **
@@ -4618,6 +4657,10 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 						}
 					}
 
+					if (outputTokenLimitError) {
+						throw outputTokenLimitError
+					}
+
 					// Create a copy of current token values to avoid race conditions
 					const currentTokens = {
 						input: inputTokens,
@@ -4830,10 +4873,27 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 					// so this settles as soon as the aborted stream does.
 					Promise.resolve(stream.return?.(undefined)).catch(() => {})
 
-					// Abandoned happens when extension is no longer waiting for the
-					// Cline instance to finish aborting (error is thrown here when
-					// any function in the for loop throws due to this.abort).
-					if (!this.abandoned) {
+					if (
+						error instanceof OutputTokenLimitError &&
+						!this.abort &&
+						!this.abandoned &&
+						!assistantMessage &&
+						!this.assistantMessageContent.some(
+							(block) => block.type === "tool_use" || block.type === "mcp_tool_use",
+						)
+					) {
+						// The whole output budget went to reasoning. Fall through to the empty-turn handling below,
+						// which reports MODEL_OUTPUT_TOKEN_CAP for every provider. Keep this ahead of the generic
+						// `OutputTokenLimitError` branch: that one offers to resend the identical, fully billed request.
+						if (!this.reportedOutputTokenCap()) {
+							this.stopReasons.push("max_output_tokens")
+						}
+						updateApiReqMsg()
+					} else if (!this.abandoned) {
+						// Abandoned happens when extension is no longer waiting for the
+						// Cline instance to finish aborting (error is thrown here when
+						// any function in the for loop throws due to this.abort).
+
 						// Determine cancellation reason
 						const cancelReason: ClineApiReqCancelReason = this.abort ? "user_cancelled" : "streaming_failed"
 
@@ -5356,6 +5416,46 @@ export class Task extends EventEmitter<TaskEvents> implements TaskLike {
 
 					// Increment consecutive no-assistant-messages counter
 					this.consecutiveNoAssistantMessagesCount++
+
+					if (this.reportedOutputTokenCap()) {
+						// Reported on the FIRST occurrence and never retried: unlike a generic
+						// empty turn this cause is already conclusive, and a retry would resend
+						// identical input for another full output budget.
+						await this.say("error", "MODEL_OUTPUT_TOKEN_CAP")
+
+						// Nothing is retried, so the user message stays; a synthetic assistant
+						// turn keeps alternation valid for a later continuation.
+						await this.addToApiConversationHistory({
+							role: "assistant",
+							content: [
+								{
+									type: "text",
+									text: "Failure: I ran out of output tokens before producing a response.",
+								},
+							],
+						})
+						this.recordMessageCount("assistant")
+
+						// Wait here: returning to the task loop would send a new request at once, which can
+						// hit the cap again and again. The user can change the settings before continuing.
+						const { response, text, images } = await this.ask("resume_task")
+						if (response !== "yesButtonClicked" && response !== "messageResponse") {
+							await this.abortTask()
+							return true
+						}
+						const userContent: Anthropic.Messages.ContentBlockParam[] = []
+						if (text || images?.length) {
+							await this.say("user_feedback", text ?? "", images)
+							userContent.push(
+								{ type: "text", text: `<user_message>\n${text ?? ""}\n</user_message>` },
+								...formatResponse.imageBlocks(images),
+							)
+						} else {
+							userContent.push({ type: "text", text: "Continue with the task." })
+						}
+						stack.push({ userContent, includeFileDetails: false })
+						continue
+					}
 
 					// Only show error and count toward mistake limit after 2 consecutive failures
 					// This provides a "grace retry" - first failure retries silently

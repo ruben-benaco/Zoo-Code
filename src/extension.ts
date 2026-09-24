@@ -21,6 +21,7 @@ import { TelemetryService, PostHogTelemetryClient } from "@roo-code/telemetry"
 
 import "./utils/path" // Necessary to have access to String.prototype.toPosix.
 import { createOutputChannelLogger, createDualLogger } from "./utils/outputChannelLogger"
+import { initializeOutputChannelLogging } from "./utils/logging"
 
 import { Package } from "./shared/package"
 import { formatLanguage } from "./shared/language"
@@ -128,6 +129,8 @@ export async function activate(context: vscode.ExtensionContext) {
 	// channel and the console, so a restart-persistence investigation can
 	// order UI-message writer activity across extension-host restarts.
 	setPersistenceTraceSink(createDualLogger(createOutputChannelLogger(outputChannel)))
+	// Route provider-layer `logger` calls to the output channel
+	initializeOutputChannelLogging(outputChannel)
 	outputChannel.appendLine(`${Package.name} extension activated - ${JSON.stringify(Package)}`)
 
 	// Migrate old settings to new

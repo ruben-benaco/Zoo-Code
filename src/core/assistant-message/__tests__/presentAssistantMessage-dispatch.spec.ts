@@ -328,6 +328,37 @@ describe("presentAssistantMessage dispatch and validation", () => {
 				handleSpy.mockRestore()
 			}
 		})
+
+		it("finalizes the partial tool ask before reporting the error", async () => {
+			mockTask.assistantMessageContent = [
+				{
+					type: "tool_use",
+					id: "tool_call_error_partial",
+					name: "read_file",
+					params: { path: "test.txt" },
+					nativeArgs: { path: "test.txt" },
+					partial: false,
+				},
+			]
+			const handleSpy = vi
+				.spyOn(readFileTool, "handle")
+				.mockImplementation(async (_task, _block, callbacks) =>
+					callbacks.handleError("reading file", new Error("read failed")),
+				)
+
+			try {
+				await presentAssistantMessage(asTask(mockTask), baseSnapshot)
+
+				expect(mockTask.finalizePartialToolAsk).toHaveBeenCalledWith()
+				const errorSayOrder =
+					mockTask.say.mock.invocationCallOrder[
+						mockTask.say.mock.calls.findIndex((call: unknown[]) => call[0] === "error")
+					]
+				expect(mockTask.finalizePartialToolAsk.mock.invocationCallOrder[0]).toBeLessThan(errorSayOrder)
+			} finally {
+				handleSpy.mockRestore()
+			}
+		})
 	})
 
 	describe("Regular tool recording", () => {

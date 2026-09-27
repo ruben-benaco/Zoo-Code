@@ -756,6 +756,15 @@ describe("Cline", () => {
 					},
 				},
 				{
+					name: "OutputTokenLimitError after a progress update",
+					capped: async function* () {
+						yield { type: "progress_update", text: "Looking at the code" }
+						yield { type: "stop_reason", reason: "max_tokens" }
+						yield { type: "usage", inputTokens: 2, outputTokens: 8192 }
+						throw new OutputTokenLimitError()
+					},
+				},
+				{
 					name: "OutputTokenLimitError only",
 					capped: async function* () {
 						yield { type: "reasoning", text: "Still thinking" }
@@ -1942,6 +1951,39 @@ describe("Cline", () => {
 					name: "mcp--testServer--myTool",
 					input: { param: "value" },
 				},
+			])
+		})
+
+		it("shows a progress update as text before its tool call without recording it as text", async () => {
+			const task = new Task({
+				provider: mockProvider,
+				apiConfiguration: mockApiConfig,
+				task: "progress update test",
+				startTask: false,
+			})
+			vi.spyOn(task.diffViewProvider, "reset").mockResolvedValue(undefined)
+			vi.spyOn(getTaskTestAccess(task), "safeEnsureModelFetched").mockResolvedValue(stubModelInfo)
+			vi.spyOn(getTaskTestAccess(task), "presentAssistantMessageSafe").mockImplementation(() => {})
+			vi.spyOn(task, "attemptApiRequest").mockImplementation(() =>
+				asyncStreamFrom<ApiStreamChunk>([
+					{ type: "text", text: "Checking the file." },
+					{ type: "progress_update", text: "Re-running the " },
+					{ type: "progress_update", text: "check." },
+					{ type: "tool_call_partial", index: 0, id: "call_read", name: "read_file" },
+					{ type: "tool_call_partial", index: 0, arguments: '{"path":"a.ts"}' },
+				]),
+			)
+
+			await task.recursivelyMakeClineRequests([{ type: "text", text: "progress update test" }])
+
+			expect(task.assistantMessageContent.slice(0, 2)).toMatchObject([
+				{ type: "text", content: "Checking the file." },
+				{ type: "text", content: "Re-running the check.", progressUpdate: true },
+			])
+			const assistantEntry = task.apiConversationHistory.find((message) => message.role === "assistant")
+			expect(assistantEntry?.content).toEqual([
+				{ type: "text", text: "Checking the file." },
+				{ type: "tool_use", id: "call_read", name: "read_file", input: { path: "a.ts" } },
 			])
 		})
 

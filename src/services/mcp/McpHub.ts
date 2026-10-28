@@ -2416,9 +2416,9 @@ export class McpHub {
 
 		await this.mutateServerConfig(serverName, source, (current) => {
 			const list = z.array(z.string()).optional().parse(current[listName]) ?? []
-			return {
-				[listName]: addTool ? [...new Set([...list, toolName])] : list.filter((name) => name !== toolName),
-			}
+			const updated = addTool ? [...new Set([...list, toolName])] : list.filter((name) => name !== toolName)
+			// Stable ordering keeps diffs of version-controlled MCP configs minimal.
+			return { [listName]: listName === "alwaysAllow" ? updated.sort() : updated }
 		})
 		const current = this.findConnection(serverName, source)
 		if (current) current.server.tools = await this.fetchToolsList(serverName, source)

@@ -62,6 +62,7 @@ vi.mock("vscode", () => ({
 		workspaceFolders: [],
 	},
 	window: {
+		createOutputChannel: vi.fn(() => ({ appendLine: vi.fn(), show: vi.fn(), dispose: vi.fn() })),
 		showErrorMessage: vi.fn(),
 		showInformationMessage: vi.fn(),
 		showWarningMessage: vi.fn(),

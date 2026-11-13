@@ -129,6 +129,7 @@ import { getLMStudioModels } from "../../api/providers/fetchers/lmstudio"
 const ALLOWED_VSCODE_SETTINGS = new Set(["terminal.integrated.inheritEnv"])
 
 import { MarketplaceManager, MarketplaceItemType } from "../../services/marketplace"
+import { showMcpOutputChannel } from "../../services/mcp/stderrLog"
 import { setPendingTodoList } from "../tools/UpdateTodoListTool"
 import {
 	handleListWorktrees,
@@ -2413,6 +2414,10 @@ export const webviewMessageHandler = async (
 					`Failed to retry connection for ${message.text}: ${JSON.stringify(error, Object.getOwnPropertyNames(error), 2)}`,
 				)
 			}
+			break
+		}
+		case "showMcpOutputChannel": {
+			showMcpOutputChannel()
 			break
 		}
 		case "toggleToolAlwaysAllow": {

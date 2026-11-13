@@ -23,7 +23,12 @@ vi.mock("vscode", () => ({
 		onDidChangeWorkspaceFolders: vi.fn(),
 		workspaceFolders: [],
 	},
-	window: { showErrorMessage: vi.fn(), showInformationMessage: vi.fn(), showWarningMessage: vi.fn() },
+	window: {
+		showErrorMessage: vi.fn(),
+		showInformationMessage: vi.fn(),
+		showWarningMessage: vi.fn(),
+		createOutputChannel: vi.fn(() => ({ appendLine: vi.fn(), show: vi.fn(), dispose: vi.fn() })),
+	},
 	env: { openExternal: vi.fn() },
 	Uri: { parse: (url: string) => ({ toString: () => url }) },
 	Disposable: { from: vi.fn() },

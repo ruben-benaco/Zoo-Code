@@ -28,7 +28,12 @@ vi.mock("vscode", () => ({
 	},
 	RelativePattern: vi.fn(),
 	Disposable: { from: vi.fn(() => ({ dispose: vi.fn() })) },
-	window: { showErrorMessage: vi.fn(), showInformationMessage: vi.fn(), showWarningMessage: vi.fn() },
+	window: {
+		showErrorMessage: vi.fn(),
+		showInformationMessage: vi.fn(),
+		showWarningMessage: vi.fn(),
+		createOutputChannel: vi.fn(() => ({ appendLine: vi.fn(), show: vi.fn(), dispose: vi.fn() })),
+	},
 }))
 
 /** Starts a real hub with one stdio server that exits at once, so no test needs a live server. */

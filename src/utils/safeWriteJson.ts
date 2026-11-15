@@ -37,6 +37,13 @@ export interface SafeWriteJsonOptions {
 	prettyPrint?: boolean
 
 	/**
+	 * Whether to end the file with a newline.
+	 * `"preserve"` keeps what the existing file had, read under the lock (no newline for a new file).
+	 * @default false
+	 */
+	trailingNewline?: boolean | "preserve"
+
+	/**
 	 * When provided, the current file is read under the advisory lock
 	 * and passed to this function along with the incoming data. The
 	 * return value replaces `data` for the write. This turns a blind
@@ -132,19 +139,34 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 		// If a merge callback was provided, read the current file under the lock
 		// and let the caller merge before we write. Must be inside try/finally
 		// so a throwing merge still releases the lock.
+		let existingText: string | undefined
+		if (options?.merge || options?.trailingNewline === "preserve") {
+			try {
+				existingText = await fs.readFile(absoluteFilePath, "utf8")
+			} catch (error: unknown) {
+				if (getErrorCode(error) !== "ENOENT") {
+					throw error
+				}
+			}
+		}
 		if (options?.merge) {
 			let existing: unknown = null
-			try {
-				existing = JSON.parse(await fs.readFile(absoluteFilePath, "utf8"))
-			} catch (error: unknown) {
-				const code = getErrorCode(error)
-				if (!(error instanceof SyntaxError) && code !== "ENOENT") {
-					throw error
+			if (existingText !== undefined) {
+				try {
+					existing = JSON.parse(existingText)
+				} catch (error: unknown) {
+					if (!(error instanceof SyntaxError)) {
+						throw error
+					}
 				}
 			}
 			data = options.merge(existing, data)
 			if (data === SKIP_JSON_WRITE) return
 		}
+		const trailingNewline =
+			options?.trailingNewline === "preserve"
+				? existingText?.endsWith("\n") === true
+				: options?.trailingNewline === true
 
 		// Step 1: Write data to a new temporary file and flush it to storage,
 		// making a best-effort flush before committing the replacement.
@@ -158,7 +180,7 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
 				if (getErrorCode(error) !== "ENOENT") throw error
 				return undefined
 			})
-		await _streamDataToFile(actualTempNewFilePath, data, options?.prettyPrint, mode)
+		await _streamDataToFile(actualTempNewFilePath, data, options?.prettyPrint, mode, trailingNewline)
 		await _flushFileToDisk(actualTempNewFilePath)
 		// The create mode passes through umask, so only chmod restores the target's exact mode.
 		if (mode !== undefined) await fs.chmod(actualTempNewFilePath, mode)
@@ -263,9 +285,16 @@ async function safeWriteJson(filePath: string, data: unknown, options?: SafeWrit
  * @param targetPath The path to write the stream to.
  * @param data The data to stream.
  * @param prettyPrint Whether to format the JSON with indentation.
+ * @param trailingNewline Whether to end the file with a newline.
  * @returns Promise<void>
  */
-async function _streamDataToFile(targetPath: string, data: unknown, prettyPrint = false, mode?: number): Promise<void> {
+async function _streamDataToFile(
+	targetPath: string,
+	data: unknown,
+	prettyPrint = false,
+	mode?: number,
+	trailingNewline = false,
+): Promise<void> {
 	// Stream data to avoid high memory usage for large JSON objects.
 	const fileWriteStream = fsSync.createWriteStream(targetPath, {
 		encoding: "utf8",
@@ -286,7 +315,14 @@ async function _streamDataToFile(targetPath: string, data: unknown, prettyPrint 
 		stringifyStream.on("error", reject)
 		fileWriteStream.on("error", reject)
 		fileWriteStream.on("finish", resolve)
-		stringifyStream.pipe(fileWriteStream)
+		stringifyStream.on("end", () => {
+			if (trailingNewline) {
+				fileWriteStream.end("\n")
+			} else {
+				fileWriteStream.end()
+			}
+		})
+		stringifyStream.pipe(fileWriteStream, { end: false })
 	})
 }
 

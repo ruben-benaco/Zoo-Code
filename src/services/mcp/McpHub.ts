@@ -2234,6 +2234,8 @@ export class McpHub {
 			{},
 			{
 				prettyPrint: true,
+				// Hand-edited and version-controlled files keep their final newline.
+				trailingNewline: "preserve",
 				allowedRoot: source === "project" ? (this.providerRef.deref()?.cwd ?? getWorkspacePath()) : undefined,
 				merge: (existing) => {
 					const parsed = McpSettingsDocumentSchema.safeParse(existing)

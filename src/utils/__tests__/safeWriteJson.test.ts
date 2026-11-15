@@ -554,6 +554,53 @@ describe("safeWriteJson", () => {
 		expect(content).toEqual({ value: 1 })
 	})
 
+	test.each([
+		{ trailingNewline: true, expected: '{\n\t"a": 1\n}\n' },
+		{ trailingNewline: false, expected: '{\n\t"a": 1\n}' },
+		{ trailingNewline: undefined, expected: '{\n\t"a": 1\n}' },
+	])(
+		"should end the file with a newline only when trailingNewline is $trailingNewline",
+		async ({ trailingNewline, expected }) => {
+			await safeWriteJson(currentTestFilePath, { a: 1 }, { prettyPrint: true, trailingNewline })
+
+			expect(await fs.readFile(currentTestFilePath, "utf-8")).toBe(expected)
+		},
+	)
+
+	test.each([
+		{ existing: '{"a":0}\n', expected: '{\n\t"a": 1\n}\n' },
+		{ existing: '{"a":0}', expected: '{\n\t"a": 1\n}' },
+		{ existing: undefined, expected: '{\n\t"a": 1\n}' },
+	])("with trailingNewline preserve, keeps the final newline of $existing", async ({ existing, expected }) => {
+		if (existing === undefined) {
+			await fs.rm(currentTestFilePath, { force: true })
+		} else {
+			await fs.writeFile(currentTestFilePath, existing)
+		}
+
+		await safeWriteJson(currentTestFilePath, { a: 1 }, { prettyPrint: true, trailingNewline: "preserve" })
+
+		expect(await fs.readFile(currentTestFilePath, "utf-8")).toBe(expected)
+	})
+
+	test("with trailingNewline preserve and a merge, reads the file once and keeps its final newline", async () => {
+		await fs.writeFile(currentTestFilePath, '{"a":1}\n')
+		vi.mocked(fs.readFile).mockClear()
+
+		await safeWriteJson(
+			currentTestFilePath,
+			{},
+			{
+				prettyPrint: true,
+				trailingNewline: "preserve",
+				merge: (existing) => ({ ...(existing as object), b: 2 }),
+			},
+		)
+
+		expect(await fs.readFile(currentTestFilePath, "utf-8")).toBe('{\n\t"a": 1,\n\t"b": 2\n}\n')
+		expect(vi.mocked(fs.readFile).mock.calls.filter(([file]) => file === currentTestFilePath)).toHaveLength(2)
+	})
+
 	test("should write incoming data directly when no merge callback is provided", async () => {
 		const initial = { a: 1, b: 2 }
 		await safeWriteJson(currentTestFilePath, initial)

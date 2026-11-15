@@ -36,7 +36,7 @@ vi.mock("fs/promises", () => {
 	return { default: shared, ...shared }
 })
 
-// Import safeWriteJson to use in mocks
+import { safeWriteJson } from "../../../utils/safeWriteJson"
 
 // Mock safeWriteJson
 const skipJsonWrite = vi.hoisted(() => Symbol("skip-json-write"))
@@ -1838,6 +1838,44 @@ describe("McpHub", () => {
 			const writtenConfig = JSON.parse(callToUse[1])
 			expect(writtenConfig.mcpServers["test-server"].disabledTools).toBeDefined()
 			expect(writtenConfig.mcpServers["test-server"].disabledTools).toContain("new-tool")
+		})
+	})
+
+	describe("trailing newline preservation", () => {
+		// safeWriteJson reads the file under the lock and keeps its final newline (see its tests).
+		it.each([
+			{
+				name: "toggleToolAlwaysAllow",
+				run: () => mcpHub.toggleToolAlwaysAllow("test-server", "global", "new-tool", true),
+			},
+			{ name: "updateServerTimeout", run: () => mcpHub.updateServerTimeout("test-server", 120, "global") },
+		])("$name asks safeWriteJson to preserve the final newline", async ({ run }) => {
+			const serverConfig = { type: "stdio", command: "node", args: ["test.js"] }
+			vi.mocked(fs.readFile).mockResolvedValueOnce(
+				JSON.stringify({ mcpServers: { "test-server": serverConfig } }),
+			)
+
+			const mockConnection: DisconnectedMcpConnection = {
+				type: "disconnected",
+				server: {
+					name: "test-server",
+					config: JSON.stringify(serverConfig),
+					status: "disconnected",
+					source: "global",
+				},
+				client: null,
+				transport: null,
+			}
+			mcpHub.connections = [mockConnection]
+			vi.mocked(safeWriteJson).mockClear()
+
+			await run()
+
+			expect(safeWriteJson).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.anything(),
+				expect.objectContaining({ trailingNewline: "preserve" }),
+			)
 		})
 	})
 

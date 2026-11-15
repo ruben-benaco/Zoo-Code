@@ -467,7 +467,7 @@ describe("MCP settings writer properties", () => {
 					: writer === "disable"
 						? harness.hub.toggleServerDisabled("local", true, "project")
 						: writer === "tool"
-							? harness.hub.toggleToolAlwaysAllow("local", "project", "example", false)
+							? harness.hub.toggleToolAlwaysAllow("local", "project", "example", true)
 							: harness.hub.deleteServer("local", "project")
 			if (!inside) {
 				await expect(operation).rejects.toThrow("outside the allowed root")
@@ -477,7 +477,7 @@ describe("MCP settings writer properties", () => {
 				const saved = JSON.parse(await readFile(target, "utf8")).mcpServers
 				if (writer === "timeout") expect(saved.local.timeout).toBe(120)
 				else if (writer === "disable") expect(saved.local.disabled).toBe(true)
-				else if (writer === "tool") expect(saved.local.alwaysAllow).not.toContain("example")
+				else if (writer === "tool") expect(saved.local.alwaysAllow).toContain("example")
 				else expect(saved).not.toHaveProperty("local")
 			}
 		} finally {

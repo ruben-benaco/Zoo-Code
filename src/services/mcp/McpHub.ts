@@ -2249,7 +2249,7 @@ export class McpHub {
 	private async mutateServerConfig(
 		serverName: string,
 		source: "global" | "project",
-		update: (current: Readonly<Record<string, unknown>>) => Record<string, unknown>,
+		update: (current: Readonly<Record<string, unknown>>) => Record<string, unknown> | typeof SKIP_JSON_WRITE,
 	): Promise<void> {
 		return this.withConfigOperation(source, () => this.applyServerConfigMutation(serverName, source, update))
 	}
@@ -2257,13 +2257,15 @@ export class McpHub {
 	private async applyServerConfigMutation(
 		serverName: string,
 		source: "global" | "project",
-		update: (current: Readonly<Record<string, unknown>>) => Record<string, unknown>,
+		update: (current: Readonly<Record<string, unknown>>) => Record<string, unknown> | typeof SKIP_JSON_WRITE,
 	): Promise<void> {
 		let appliedUpdate: Record<string, unknown> = {}
 		await this.writeSettings(source, (config) => {
 			const current = config.mcpServers[serverName]
 			if (!current) throw new Error(`Server ${serverName} not found in config`)
-			appliedUpdate = update(current)
+			const result = update(current)
+			if (result === SKIP_JSON_WRITE) return SKIP_JSON_WRITE
+			appliedUpdate = result
 			config.mcpServers[serverName] = { ...current, ...appliedUpdate }
 			return config
 		})
@@ -2473,7 +2475,9 @@ export class McpHub {
 
 		await this.mutateServerConfig(serverName, source, (current) => {
 			const list = z.array(z.string()).optional().parse(current[listName]) ?? []
-			const updated = addTool ? [...new Set([...list, toolName])] : list.filter((name) => name !== toolName)
+			// Rewriting an unchanged file would still reformat it and race with external edits (e.g. git stash).
+			if (list.includes(toolName) === addTool) return SKIP_JSON_WRITE
+			const updated = addTool ? [...list, toolName] : list.filter((name) => name !== toolName)
 			// Stable ordering keeps diffs of version-controlled MCP configs minimal.
 			return { [listName]: listName === "alwaysAllow" ? updated.sort() : updated }
 		})

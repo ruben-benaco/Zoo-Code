@@ -102,6 +102,7 @@ export interface ExtensionMessage {
 		| "setHistoryPreviewCollapsed"
 		| "commandExecutionStatus"
 		| "mcpExecutionStatus"
+		| "executionCancelResult"
 		| "vsCodeSetting"
 		| "terminalProfiles"
 		| "authenticatedUser"
@@ -203,6 +204,7 @@ export interface ExtensionMessage {
 	customMode?: ModeConfig
 	slug?: string
 	success?: boolean
+	executionId?: string // For executionCancelResult
 	/** Generic payload for extension messages that use `values` */
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	values?: Record<string, any>
@@ -604,6 +606,7 @@ export interface WebviewMessage {
 		| "revokeTaskAllowedCommand"
 		| "terminalOperation"
 		| "abortMcpExecution"
+		| "cancelExecutionWithReason"
 		| "clearTask"
 		| "didShowAnnouncement"
 		| "selectImages"
@@ -837,7 +840,7 @@ export interface WebviewMessage {
 	diagnostics?: WebviewDiagnosticsSnapshot
 	ids?: string[]
 	terminalOperation?: "continue" | "abort"
-	executionId?: string // For abortMcpExecution
+	executionId?: string // For abortMcpExecution and cancelExecutionWithReason
 	messageTs?: number
 	timestamp?: number // For webviewHeartbeat
 	messageId?: string

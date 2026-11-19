@@ -36,6 +36,21 @@ export const attachedMcpToolNamesSchema = z.preprocess((value) => {
 	return value.length > 0 && names.length === 0 ? undefined : names
 }, z.array(z.string()).optional())
 
+/**
+ * A command the user allowed to run without further approval for the rest of
+ * one task. Matched exactly: same command string, and the same working
+ * directory both as written and with symlinks resolved.
+ */
+export const taskAllowedCommandSchema = z.object({
+	command: z.string(),
+	/** The working directory as written, which the approval prompt shows. */
+	cwd: z.string(),
+	/** `cwd` with symlinks resolved. Absent in entries saved before it existed, which then match nothing. */
+	realCwd: z.string().optional(),
+})
+
+export type TaskAllowedCommand = z.infer<typeof taskAllowedCommandSchema>
+
 export const historyItemSchema = z.object({
 	id: z.string(),
 	rootTaskId: z.string().optional(),
@@ -69,6 +84,7 @@ export const historyItemSchema = z.object({
 	mcpToolSelectionMessageIndex: z.number().int().min(-1).optional().catch(undefined),
 	// A newer cursor generation replaces the message index. It does not change names.
 	mcpToolSelectionCursorEpoch: z.number().int().nonnegative().optional().catch(undefined),
+	taskAllowedCommands: z.array(taskAllowedCommandSchema).optional(),
 })
 
 export type HistoryItem = z.infer<typeof historyItemSchema>

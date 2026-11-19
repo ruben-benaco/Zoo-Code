@@ -48,6 +48,14 @@ export type AutoApprovalContext = {
 	 * if they are invalid or do not cover every named file.
 	 */
 	fileTargets?: readonly ApprovalFileTarget[]
+	/**
+	 * Lexically resolved working directory of the command (`execute_command` only).
+	 * A task allow list entry must match it and `commandCwd`, the realpath:
+	 * The prompt shows this one, and the realpath catches a re-pointed symlink.
+	 */
+	taskAllowCwd?: string
+	/** The model asked to run this command repeatedly (`execute_command` only). */
+	requestsTaskAllow?: boolean
 }
 
 export type AskApproval = (
@@ -115,6 +123,7 @@ export const toolParamNames = [
 	"replace_all", // edit tool parameter for replacing all occurrences
 	"expected_replacements", // edit_file parameter for multiple occurrences
 	"timeout", // execute_command parameter
+	"allow_repeat", // execute_command parameter
 	"artifact_id", // read_command_output parameter
 	"search", // read_command_output parameter for grep-like search
 	"offset", // read_command_output and read_file parameter
@@ -142,7 +151,7 @@ export type NativeToolArgs = {
 	read_file: import("@roo-code/types").ReadFileToolParams
 	read_command_output: { artifact_id: string; search?: string; offset?: number; limit?: number }
 	attempt_completion: { result: string }
-	execute_command: { command: string; cwd?: string; timeout?: number | null }
+	execute_command: { command: string; cwd?: string; timeout?: number | null; allow_repeat?: boolean }
 	apply_diff: { path: string; diff: string }
 	edit: { file_path: string; old_string: string; new_string: string; replace_all?: boolean }
 	search_and_replace: { file_path: string; old_string: string; new_string: string; replace_all?: boolean }

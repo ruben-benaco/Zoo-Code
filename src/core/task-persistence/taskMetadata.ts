@@ -1,7 +1,7 @@
 import NodeCache from "node-cache"
 import getFolderSize from "get-folder-size"
 
-import type { ClineMessage, HistoryItem } from "@roo-code/types"
+import type { ClineMessage, HistoryItem, TaskAllowedCommand } from "@roo-code/types"
 
 import { combineApiRequests } from "../../shared/combineApiRequests"
 import { getApiMetrics } from "../../shared/getApiMetrics"
@@ -28,6 +28,8 @@ export type TaskMetadataOptions = {
 	mcpToolSelectionCursorEpoch?: number
 	/** Initial status for the task (e.g., "active" for child tasks) */
 	initialStatus?: "active" | "delegated" | "completed" | "interrupted"
+	/** Commands allowed without approval for this task; omitted when the task never had any. */
+	taskAllowedCommands?: TaskAllowedCommand[]
 }
 
 export async function taskMetadata({
@@ -45,6 +47,7 @@ export async function taskMetadata({
 	mcpToolSelectionEpoch,
 	mcpToolSelectionMessageIndex,
 	mcpToolSelectionCursorEpoch,
+	taskAllowedCommands,
 }: TaskMetadataOptions) {
 	const taskDir = await getTaskDirectoryPath(globalStoragePath, id)
 
@@ -133,6 +136,7 @@ export async function taskMetadata({
 		...(mcpToolSelectionEpoch !== undefined && { mcpToolSelectionEpoch }),
 		...(mcpToolSelectionMessageIndex !== undefined && { mcpToolSelectionMessageIndex }),
 		...(mcpToolSelectionCursorEpoch !== undefined && { mcpToolSelectionCursorEpoch }),
+		...(taskAllowedCommands && { taskAllowedCommands }),
 	}
 
 	return { historyItem, tokenUsage }

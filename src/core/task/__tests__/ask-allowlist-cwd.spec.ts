@@ -385,7 +385,9 @@ describe("Task.ask judges command asks by the command's working directory", () =
 		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
 		const result = await task.ask("command", "echo hi", false)
 
-		expect(result.response).toBe("yesButtonClicked")
+		// The queued message answers the ask: a rejection carrying it as feedback.
+		expect(result.response).toBe("noButtonClicked")
+		expect(result.text).toBe("run it")
 		expect(result.autoDenyDetail).toBeUndefined()
 		expect(errorSpy).not.toHaveBeenCalled()
 		errorSpy.mockRestore()

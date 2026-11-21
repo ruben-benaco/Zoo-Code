@@ -164,7 +164,8 @@ describe("MCP server toggle and restart", () => {
 					url: variableUrl ? "https://example.com/${env:MCP_RESTART_PATH}" : "https://example.com/mcp",
 					oauth: { clientId: variableClient ? "${env:MCP_RESTART_CLIENT}" : "registered-client" },
 				}
-				row().config = JSON.stringify(config)
+				// Restart reads the config from the settings file.
+				await writeFile(harness.settings, JSON.stringify({ mcpServers: { local: config } }))
 				row().disabled = false
 				const key = getMcpOAuthStorageKey("https://example.com/mcp", "registered-client")
 				const credentials = new Map([[key, "bad-token"]])

@@ -1,4 +1,5 @@
 import { safeWriteJson, SKIP_JSON_WRITE } from "../../utils/safeWriteJson"
+import { readJournaledText } from "../task-persistence/readJournaledText"
 import * as path from "path"
 import * as os from "os"
 import * as fs from "fs/promises"
@@ -4515,8 +4516,7 @@ export const webviewMessageHandler = async (
 					break
 				}
 
-				// Read the source file
-				const content = await fs.readFile(sourceFilePath, "utf8")
+				const content = await readJournaledText(sourceFilePath)
 				let jsonContent: unknown
 
 				try {

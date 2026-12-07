@@ -161,6 +161,7 @@ const mockClineProvider = {
 	postStateToWebview: vi.fn(),
 	postStateToWebviewWithoutClineMessages: vi.fn(),
 	resetClineMessagesSync: vi.fn(),
+	setWebviewAcceptsCompressedClineMessages: vi.fn(),
 	resolveWebviewThemeFixtureProbe: vi.fn(),
 	getCurrentTask: vi.fn(),
 	getTaskWithId: vi.fn(),

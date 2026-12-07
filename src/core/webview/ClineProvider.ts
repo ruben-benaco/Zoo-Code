@@ -174,6 +174,7 @@ import { getNonce } from "./getNonce"
 import { getUri } from "./getUri"
 import { omitOriginalContentFromExtensionMessage } from "./stripOriginalContent"
 import { ClineMessagesSync } from "./clineMessagesSync"
+import { compressClineMessages } from "./compressClineMessages"
 import { REQUESTY_BASE_URL } from "../../shared/utils/requesty"
 import { validateAndFixToolResultIds } from "../task/validateToolResultIds"
 import { PendingEditOperationStore, type PendingEditOperationInput } from "./PendingEditOperationStore"
@@ -434,6 +435,7 @@ export class ClineProvider
 	 */
 	private clineMessagesSeq = 0
 	private readonly clineMessagesSync = new ClineMessagesSync()
+	private webviewAcceptsCompressedClineMessages = false
 
 	public isViewLaunched = false
 	public settingsImportedAt?: number
@@ -1260,6 +1262,7 @@ export class ClineProvider
 		this.pendingSidebarRecovery = false
 		this.view = webviewView
 		this.clineMessagesSync.reset(false)
+		this.webviewAcceptsCompressedClineMessages = false
 		const inTabMode = "onDidChangeViewState" in webviewView
 		this.diagnosticsRecorder.record({
 			boundary: "provider",
@@ -1767,7 +1770,12 @@ export class ClineProvider
 				message.type === "state" && message.state && this.view
 					? { ...message, state: this.clineMessagesSync.encode(message.state) }
 					: message
-			const delivered = await this.view?.webview.postMessage(omitOriginalContentFromExtensionMessage(outgoing))
+			const stripped = omitOriginalContentFromExtensionMessage(outgoing)
+			// Only a remote extension host sends over the network; locally, compressing only costs time.
+			const compress = this.webviewAcceptsCompressedClineMessages && vscode.env.remoteName !== undefined
+			const delivered = await this.view?.webview.postMessage(
+				compress ? compressClineMessages(stripped) : stripped,
+			)
 			this.diagnosticsRecorder.record({
 				boundary: "webview-out",
 				phase: delivered ? "success" : "failure",
@@ -2941,6 +2949,10 @@ export class ClineProvider
 	/** The next state push carries all messages; for a (re)launched webview or one that lost track of them. */
 	resetClineMessagesSync(patchesAccepted?: boolean): void {
 		this.clineMessagesSync.reset(patchesAccepted)
+	}
+
+	setWebviewAcceptsCompressedClineMessages(accepted: boolean): void {
+		this.webviewAcceptsCompressedClineMessages = accepted
 	}
 
 	async postStateToWebview() {

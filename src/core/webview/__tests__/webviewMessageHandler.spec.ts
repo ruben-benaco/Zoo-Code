@@ -5856,6 +5856,42 @@ describe("webviewMessageHandler - cancelExecutionWithReason", () => {
 	})
 })
 
+describe("webviewMessageHandler - setMcpToolArgumentLanguage", () => {
+	const setToolArgumentLanguage = vi.fn()
+
+	beforeEach(() => {
+		setToolArgumentLanguage.mockReset()
+		// The hub double provides only setToolArgumentLanguage.
+		const hub = { setToolArgumentLanguage } as Partial<NonNullable<ReturnType<ClineProvider["getMcpHub"]>>>
+		Object.defineProperty(mockClineProvider, "getMcpHub", { value: () => hub, configurable: true })
+	})
+
+	it.each<[string, Pick<WebviewMessage, "argumentLanguage" | "source">, [string, string | undefined]]>([
+		["sets a language", { argumentLanguage: "python", source: "project" }, ["project", "python"]],
+		["clears an override", { argumentLanguage: "", source: undefined }, ["global", undefined]],
+	])("%s for one argument", async (_name, fields, [source, language]) => {
+		await webviewMessageHandler(mockClineProvider, {
+			type: "setMcpToolArgumentLanguage",
+			serverName: "srv",
+			toolName: "run",
+			argumentName: "code",
+			...fields,
+		})
+
+		expect(setToolArgumentLanguage).toHaveBeenCalledWith("srv", source, "run", "code", language)
+	})
+
+	it("ignores a message without an argument name", async () => {
+		await webviewMessageHandler(mockClineProvider, {
+			type: "setMcpToolArgumentLanguage",
+			serverName: "srv",
+			toolName: "run",
+		})
+
+		expect(setToolArgumentLanguage).not.toHaveBeenCalled()
+	})
+})
+
 describe("webviewMessageHandler - requestCommands", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()

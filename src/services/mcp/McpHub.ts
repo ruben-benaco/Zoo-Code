@@ -93,7 +93,17 @@ const BaseConfigSchema = z.object({
 	alwaysAllow: z.array(z.string()).default([]),
 	watchPaths: z.array(z.string()).optional(), // paths to watch for changes and restart server
 	disabledTools: z.array(z.string()).default([]),
+	// Tool name -> argument name -> highlighting language, for showing the arguments of a tool call.
+	toolArgumentLanguages: z.record(z.string(), z.record(z.string(), z.string())).optional(),
 })
+
+/** The entry of one server in an MCP settings file, with the fields Zoo edits in place. */
+interface EditableServerConfig {
+	alwaysAllow?: string[]
+	disabledTools?: string[]
+	toolArgumentLanguages?: Record<string, Record<string, string>>
+	[key: string]: unknown
+}
 
 // Custom error messages for better user feedback
 const typeErrorMessage = "Server type must be 'stdio', 'sse', or 'streamable-http'"
@@ -1624,6 +1634,7 @@ export class McpHub {
 			let configPath: string
 			let alwaysAllowConfig: string[] = []
 			let disabledToolsList: string[] = []
+			let argumentLanguages: Record<string, Record<string, string>> = {}
 
 			// Read from the appropriate config file based on the actual source
 			try {
@@ -1645,6 +1656,7 @@ export class McpHub {
 				if (serverConfigData) {
 					alwaysAllowConfig = serverConfigData.mcpServers?.[serverName]?.alwaysAllow || []
 					disabledToolsList = serverConfigData.mcpServers?.[serverName]?.disabledTools || []
+					argumentLanguages = serverConfigData.mcpServers?.[serverName]?.toolArgumentLanguages || {}
 				}
 			} catch (error) {
 				console.error(`Failed to read tool configuration for ${serverName}:`, error)
@@ -1659,6 +1671,7 @@ export class McpHub {
 				...tool,
 				alwaysAllow: hasWildcard || alwaysAllowConfig.includes(tool.name),
 				enabledForPrompt: !disabledToolsList.includes(tool.name),
+				...(argumentLanguages[tool.name] ? { argumentLanguages: argumentLanguages[tool.name] } : {}),
 			}))
 
 			return tools
@@ -2466,6 +2479,35 @@ export class McpHub {
 	}
 
 	/**
+	 * Changes the entry of a server in its settings file (global or project),
+	 * then refreshes the server's tools for the webview.
+	 * @param modify Changes the entry in place; returns whether it changed anything, so an unchanged file is not rewritten.
+	 */
+	private async updateServerConfigEntry(
+		serverName: string,
+		source: "global" | "project",
+		modify: (serverConfig: EditableServerConfig) => boolean,
+	): Promise<void> {
+		// Find the connection with matching name and source
+		const connection = this.findConnection(serverName, source)
+
+		if (!connection) {
+			throw new Error(`Server ${serverName} with source ${source} not found`)
+		}
+
+		await this.mutateServerConfig(serverName, source, (current) => {
+			const entry = structuredClone(current) as EditableServerConfig
+			if (!modify(entry)) return SKIP_JSON_WRITE
+			// Keys that `modify` deleted must be overwritten, because the update is merged into the entry.
+			const removed = Object.keys(current).filter((key) => !(key in entry))
+			return { ...entry, ...Object.fromEntries(removed.map((key) => [key, undefined])) }
+		})
+		const current = this.findConnection(serverName, source)
+		if (current) current.server.tools = await this.fetchToolsList(serverName, source)
+		await this.notifyWebviewOfServerChanges()
+	}
+
+	/**
 	 * Helper method to update a specific tool list (alwaysAllow or disabledTools)
 	 * in the appropriate settings file.
 	 * @param serverName The name of the server to update
@@ -2481,24 +2523,72 @@ export class McpHub {
 		listName: "alwaysAllow" | "disabledTools",
 		addTool: boolean,
 	): Promise<void> {
-		// Find the connection with matching name and source
-		const connection = this.findConnection(serverName, source)
+		await this.updateServerConfigEntry(serverName, source, (serverConfig) => {
+			const targetList = (serverConfig[listName] ??= [])
+			const toolIndex = targetList.indexOf(toolName)
+			const listChanged = addTool ? toolIndex === -1 : toolIndex !== -1
+			if (!listChanged) {
+				return false
+			}
 
-		if (!connection) {
-			throw new Error(`Server ${serverName} with source ${source} not found`)
-		}
+			if (addTool) {
+				targetList.push(toolName)
+			} else {
+				targetList.splice(toolIndex, 1)
+			}
 
-		await this.mutateServerConfig(serverName, source, (current) => {
-			const list = z.array(z.string()).optional().parse(current[listName]) ?? []
-			// Rewriting an unchanged file would still reformat it and race with external edits (e.g. git stash).
-			if (list.includes(toolName) === addTool) return SKIP_JSON_WRITE
-			const updated = addTool ? [...list, toolName] : list.filter((name) => name !== toolName)
 			// Stable ordering keeps diffs of version-controlled MCP configs minimal.
-			return { [listName]: listName === "alwaysAllow" ? updated.sort() : updated }
+			if (listName === "alwaysAllow") {
+				targetList.sort()
+			}
+			return true
 		})
-		const current = this.findConnection(serverName, source)
-		if (current) current.server.tools = await this.fetchToolsList(serverName, source)
-		await this.notifyWebviewOfServerChanges()
+	}
+
+	/**
+	 * Sets how the webview highlights one top-level argument of a tool, overriding its schema hint.
+	 * @param language A Shiki language, `"none"` for plain text, or undefined to use the schema hint again.
+	 */
+	async setToolArgumentLanguage(
+		serverName: string,
+		source: "global" | "project",
+		toolName: string,
+		argumentName: string,
+		language: string | undefined,
+	): Promise<void> {
+		try {
+			await this.updateServerConfigEntry(serverName, source, (serverConfig) => {
+				const byTool = serverConfig.toolArgumentLanguages ?? {}
+				const byArgument = { ...byTool[toolName] }
+				if (byArgument[argumentName] === language) {
+					return false
+				}
+				if (language === undefined) {
+					delete byArgument[argumentName]
+				} else {
+					byArgument[argumentName] = language
+				}
+
+				const next = { ...byTool }
+				if (Object.keys(byArgument).length > 0) {
+					next[toolName] = byArgument
+				} else {
+					delete next[toolName]
+				}
+				if (Object.keys(next).length > 0) {
+					serverConfig.toolArgumentLanguages = next
+				} else {
+					delete serverConfig.toolArgumentLanguages
+				}
+				return true
+			})
+		} catch (error) {
+			this.showErrorMessage(
+				`Failed to set the highlighting of argument "${argumentName}" of tool "${toolName}" on server "${serverName}"`,
+				error,
+			)
+			throw error
+		}
 	}
 
 	async toggleToolAlwaysAllow(

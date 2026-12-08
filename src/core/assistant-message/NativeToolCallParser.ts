@@ -554,6 +554,7 @@ export class NativeToolCallParser {
 						cwd: partialArgs.cwd,
 						timeout: partialArgs.timeout,
 						allow_repeat: this.coerceOptionalBoolean(partialArgs.allow_repeat),
+						background: this.coerceOptionalBoolean(partialArgs.background),
 					}
 				}
 				break
@@ -907,6 +908,7 @@ export class NativeToolCallParser {
 							cwd: args.cwd,
 							timeout: args.timeout,
 							allow_repeat: this.coerceOptionalBoolean(args.allow_repeat),
+							background: this.coerceOptionalBoolean(args.background),
 						} as NativeArgsFor<TName>
 					}
 					break
@@ -1020,6 +1022,16 @@ export class NativeToolCallParser {
 					if (args.message !== undefined) {
 						nativeArgs = {
 							message: args.message,
+						} as NativeArgsFor<TName>
+					}
+					break
+
+				case "background_job":
+					if (args.job_id !== undefined && args.action !== undefined) {
+						nativeArgs = {
+							job_id: args.job_id,
+							action: args.action,
+							timeout: args.timeout,
 						} as NativeArgsFor<TName>
 					}
 					break

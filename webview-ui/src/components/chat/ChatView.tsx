@@ -68,6 +68,7 @@ import ProfileViolationWarning from "./ProfileViolationWarning"
 import { CheckpointWarning } from "./CheckpointWarning"
 import { DynamicToolsStatus } from "./DynamicToolsStatus"
 import { QueuedMessages } from "./QueuedMessages"
+import { TaskActivityBar, findChatRowIndexForExecution } from "./TaskActivityBar"
 import { WorktreeSelector } from "./WorktreeSelector"
 import FileChangesPanel from "./FileChangesPanel"
 import { useScrollLifecycle } from "@src/hooks/useScrollLifecycle"
@@ -1619,6 +1620,18 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 		})
 	})
 
+	const handleShowInChat = useCallback(
+		(executionId: string) => {
+			const index = findChatRowIndexForExecution(groupedMessages, executionId)
+			if (index === -1) {
+				return
+			}
+			enterUserBrowsingHistory("keyboard-nav-up")
+			virtuosoRef.current?.scrollToIndex({ index, align: "center", behavior: "smooth" })
+		},
+		[groupedMessages, enterUserBrowsingHistory],
+	)
+
 	const itemContent = useCallback(
 		(index: number, messageOrGroup: ClineMessage) => {
 			const hasCheckpoint = modifiedMessages.some((message) => message.say === "checkpoint_saved")
@@ -1851,7 +1864,8 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 							atBottomThreshold={10}
 						/>
 					</div>
-					<FileChangesPanel clineMessages={messages} taskId={currentTaskId} />
+					<TaskActivityBar taskId={currentTaskItem?.id} onShowInChat={handleShowInChat} />
+					<FileChangesPanel clineMessages={messages} taskId={currentTaskId} className="mb-1" />
 					{areButtonsVisible && (
 						<div
 							className={`flex h-9 items-center mb-1 px-[15px] ${

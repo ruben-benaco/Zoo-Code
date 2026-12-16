@@ -2832,6 +2832,34 @@ describe("AwsBedrockHandler", () => {
 			expect(commandArg.inferenceConfig?.temperature).toBeUndefined()
 		})
 
+		it.each([
+			{ path: "createMessage", modelTemperature: undefined },
+			{ path: "createMessage", modelTemperature: 0.7 },
+			{ path: "completePrompt", modelTemperature: undefined },
+			{ path: "completePrompt", modelTemperature: 0.7 },
+		])(
+			"$path sends no temperature for Amazon Ergo 1.0 (custom temperature $modelTemperature)",
+			async ({ path, modelTemperature }) => {
+				const ergoHandler = new AwsBedrockHandler({
+					apiModelId: "amazon.ergo-1.0",
+					awsAccessKey: "test-access-key",
+					awsSecretKey: "test-secret-key",
+					awsRegion: "us-east-1",
+					awsUseGlobalInference: true,
+					modelTemperature,
+				})
+
+				if (path === "createMessage") {
+					await ergoHandler.createMessage("System prompt", messages).next()
+				} else {
+					await ergoHandler.completePrompt("Test prompt")
+				}
+
+				const command = path === "createMessage" ? mockConverseStreamCommand : vi.mocked(ConverseCommand)
+				expect(command.mock.calls[0][0].inferenceConfig).not.toHaveProperty("temperature")
+			},
+		)
+
 		it("completePrompt should omit temperature for Claude Opus 4.8 (non-stream path)", async () => {
 			// Regression guard for the non-stream path: completePrompt must guard
 			// temperature the same way createMessage does, otherwise adaptive-thinking

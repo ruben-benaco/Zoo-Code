@@ -249,6 +249,8 @@ export const bedrockModels = {
 		contextWindow: 1_000_000,
 		supportsImages: false,
 		supportsPromptCache: true,
+		// Bedrock rejects any temperature for Ergo.
+		supportsTemperature: false,
 		inputPrice: 1,
 		outputPrice: 3,
 		cacheReadsPrice: 0.03,

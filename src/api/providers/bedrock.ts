@@ -503,6 +503,20 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		return PROGRESS_UPDATE_MODEL_PATTERNS.some((pattern) => baseModelId.includes(pattern))
 	}
 
+	/**
+	 * The `temperature` of a request, shared by createMessage and completePrompt.
+	 * Claude 4.7+ removed sampling parameters, and models with `supportsTemperature: false`
+	 * reject them too, so both get none: not even a custom temperature left in the profile.
+	 */
+	private temperatureField(modelConfig: { id: string; info: ModelInfo; temperature?: number }): {
+		temperature?: number
+	} {
+		if (this.isAdaptiveThinkingModel(modelConfig.id) || modelConfig.info.supportsTemperature === false) {
+			return {}
+		}
+		return { temperature: modelConfig.temperature ?? (this.options.modelTemperature as number) }
+	}
+
 	/** Models whose thinking blocks are round-tripped; see THINKING_ROUND_TRIP_MODEL_PATTERNS. */
 	private roundTripsThinking(modelId: string): boolean {
 		const baseModelId = this.parseBaseModelId(modelId)
@@ -678,11 +692,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 
 		const inferenceConfig: BedrockInferenceConfig = {
 			maxTokens: modelConfig.maxTokens || (modelConfig.info.maxTokens as number),
-			// Claude 4.7+ (including 4.8) removed sampling parameters entirely —
-			// sending temperature causes a 400 error.
-			...(isAdaptiveThinkingModel
-				? {}
-				: { temperature: modelConfig.temperature ?? (this.options.modelTemperature as number) }),
+			...this.temperatureField(modelConfig),
 		}
 
 		// Check if 1M context is enabled for supported Claude 4 models
@@ -1192,12 +1202,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 		try {
 			const inferenceConfig: BedrockInferenceConfig = {
 				maxTokens: modelConfig.maxTokens || (modelConfig.info.maxTokens as number),
-				// Claude 4.7+ (including 4.8) removed sampling parameters entirely —
-				// sending temperature causes a 400 error. Guard the non-stream path the
-				// same way createMessage does so completePrompt also works for these models.
-				...(this.isAdaptiveThinkingModel(modelConfig.id)
-					? {}
-					: { temperature: modelConfig.temperature ?? (this.options.modelTemperature as number) }),
+				...this.temperatureField(modelConfig),
 			}
 
 			// For completePrompt, use a unique conversation ID based on the prompt

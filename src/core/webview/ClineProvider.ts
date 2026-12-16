@@ -26,6 +26,7 @@ import {
 } from "./webviewRecoveryPolicy"
 
 import {
+	chatDraftSchema,
 	type TaskProviderLike,
 	type TaskProviderEvents,
 	type GlobalState,
@@ -152,7 +153,7 @@ import { PendingActionSettlementError, Task } from "../task/Task"
 import { queueTelemetryConsentUpdate } from "../config/telemetryConsentQueue"
 import { webviewMessageHandler } from "./webviewMessageHandler"
 import type { WebviewFocusTracker } from "./WebviewFocusTracker"
-import type { ClineMessage, MentionSegment, TodoItem } from "@roo-code/types"
+import type { ChatDraft, ClineMessage, MentionSegment, TodoItem } from "@roo-code/types"
 import {
 	type ApiMessage,
 	readApiMessages,
@@ -233,6 +234,8 @@ function scheduleTask(
 const PROFILE_MODEL_ID_PATCH_KEYS: ReadonlySet<string> = new Set(modelIdKeys)
 
 const BEDROCK_CUSTOM_ARN_MODEL_ID = "custom-arn"
+
+const CHAT_DRAFT_KEY = "sidebarChatDraft"
 
 // These keys can only be cleared. Setting `awsCustomArn` would let a patch invoke a Bedrock
 // resource that the organization allow-list never checked, because the allow-list sees `apiModelId`.
@@ -1095,6 +1098,22 @@ export class ClineProvider
 		this.removeAllListeners()
 
 		McpServerManager.unregisterProvider(this)
+	}
+
+	/**
+	 * The unsent text of the sidebar chat box, kept in workspace state so it
+	 * survives an extension host crash and a window reload. Editor tabs are not
+	 * restored after a reload, so only the sidebar keeps one.
+	 */
+	public async saveChatDraft(draft: ChatDraft): Promise<void> {
+		if (this.renderContext !== "sidebar") return
+		await this.context.workspaceState.update(CHAT_DRAFT_KEY, draft.text ? draft : undefined)
+	}
+
+	public getChatDraft(): ChatDraft | undefined {
+		if (this.renderContext !== "sidebar") return undefined
+		const parsed = chatDraftSchema.safeParse(this.context.workspaceState.get(CHAT_DRAFT_KEY))
+		return parsed.success ? parsed.data : undefined
 	}
 
 	public get isViewVisible(): boolean {

@@ -636,6 +636,18 @@ export const webviewMessageHandler = async (
 			provider.resetClineMessagesSync()
 			await provider.postStateToWebviewWithoutTaskHistory()
 			break
+		case "saveChatDraft":
+			await provider.saveChatDraft({ text: message.text ?? "", segments: message.segments })
+			break
+		case "requestChatDraft": {
+			const draft = provider.getChatDraft()
+			await provider.postMessageToWebview({
+				type: "chatDraft",
+				text: draft?.text ?? "",
+				segments: draft?.segments,
+			})
+			break
+		}
 		case "webviewDidLaunch":
 			// Load custom modes first
 			const customModes = await provider.customModesManager.getCustomModes()

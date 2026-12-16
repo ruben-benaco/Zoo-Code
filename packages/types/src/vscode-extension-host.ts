@@ -60,6 +60,7 @@ export interface ProviderInfoResultMap {
 export interface ExtensionMessage {
 	type:
 		| "action"
+		| "chatDraft"
 		| "state"
 		| "taskHistoryUpdated"
 		| "taskHistoryItemUpdated"
@@ -171,7 +172,7 @@ export interface ExtensionMessage {
 		| "switchTab"
 		| "toggleAutoApprove"
 	invoke?: "newChat" | "sendMessage" | "primaryButtonClick" | "secondaryButtonClick" | "setChatBoxMessage"
-	/** With `invoke: "setChatBoxMessage"`: origin of each part of `text`. Absent means all generated. */
+	/** With `invoke: "setChatBoxMessage"` or `type: "chatDraft"`: origin of each part of `text`. Absent means all generated. */
 	segments?: MentionSegment[]
 	/**
 	 * Partial state updates are allowed to reduce message size (e.g. omit large fields like taskHistory).
@@ -604,6 +605,8 @@ export type EditQueuedMessagePayload = z.infer<typeof editQueuedMessagePayloadSc
 export interface WebviewMessage {
 	type:
 		| "updateTodoList"
+		| "saveChatDraft"
+		| "requestChatDraft"
 		| "deleteMultipleTasksWithIds"
 		| "currentApiConfigName"
 		| "saveApiConfiguration"

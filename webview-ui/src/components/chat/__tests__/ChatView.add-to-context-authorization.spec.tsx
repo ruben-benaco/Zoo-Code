@@ -320,3 +320,44 @@ describe("ChatView - add-to-context mention segments", () => {
 		expect(message).toMatchObject({ segments: [generated("context with @/secret code")] })
 	})
 })
+
+describe("ChatView - restored chat draft segments", () => {
+	beforeEach(() => {
+		vi.clearAllMocks()
+	})
+
+	const restoreDraft = async (segments?: Array<ReturnType<typeof user> | ReturnType<typeof generated>>) => {
+		await act(async () => {
+			window.postMessage({ type: "chatDraft", text: "context with @/secret code", segments }, "*")
+		})
+		await waitFor(() => {
+			expect(getChatBoxValue()).toBe("context with @/secret code")
+		})
+	}
+
+	it("asks the extension for the saved draft", () => {
+		renderChatView()
+		expect(mockPostMessage).toHaveBeenCalledWith({ type: "requestChatDraft" })
+	})
+
+	it("sends a restored draft with its saved segments", async () => {
+		const { getByTestId } = renderChatView()
+
+		await restoreDraft([generated("context with @/secret "), user("code")])
+		const message = await sendNewTask(getByTestId)
+
+		expect(message).toMatchObject({ segments: [generated("context with @/secret "), user("code")] })
+	})
+
+	it.each([
+		["no segments", undefined],
+		["segments for other text", [user("other text")]],
+	])("treats a restored draft with %s as generated", async (_case, segments) => {
+		const { getByTestId } = renderChatView()
+
+		await restoreDraft(segments)
+		const message = await sendNewTask(getByTestId)
+
+		expect(message).toMatchObject({ segments: [generated("context with @/secret code")] })
+	})
+})

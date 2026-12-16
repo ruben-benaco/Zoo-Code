@@ -5892,6 +5892,36 @@ describe("webviewMessageHandler - setMcpToolArgumentLanguage", () => {
 	})
 })
 
+describe("webviewMessageHandler - chat draft", () => {
+	const saveChatDraft = vi.fn()
+	const getChatDraft = vi.fn()
+
+	beforeEach(() => {
+		vi.clearAllMocks()
+		Object.defineProperty(mockClineProvider, "saveChatDraft", { value: saveChatDraft, configurable: true })
+		Object.defineProperty(mockClineProvider, "getChatDraft", { value: getChatDraft, configurable: true })
+	})
+
+	it("saves the draft with its segments", async () => {
+		const segments = [{ text: "hi", source: "user" as const }]
+		await webviewMessageHandler(mockClineProvider, { type: "saveChatDraft", text: "hi", segments })
+		expect(saveChatDraft).toHaveBeenCalledWith({ text: "hi", segments })
+	})
+
+	it.each([
+		["the saved draft", { text: "hi", segments: [{ text: "hi", source: "user" }] }],
+		["an empty draft when none is saved", undefined],
+	])("answers a draft request with %s", async (_case, draft) => {
+		getChatDraft.mockReturnValue(draft)
+		await webviewMessageHandler(mockClineProvider, { type: "requestChatDraft" })
+		expect(mockClineProvider.postMessageToWebview).toHaveBeenCalledWith({
+			type: "chatDraft",
+			text: draft?.text ?? "",
+			segments: draft?.segments,
+		})
+	})
+})
+
 describe("webviewMessageHandler - background jobs and stopping a response", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()

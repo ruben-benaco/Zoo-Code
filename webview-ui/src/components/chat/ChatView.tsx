@@ -74,6 +74,7 @@ import FileChangesPanel from "./FileChangesPanel"
 import { useScrollLifecycle } from "@src/hooks/useScrollLifecycle"
 import { useEventCallback } from "@src/hooks/useEventCallback"
 import { isMessageForCurrentTask, useManualCondenseWait } from "./hooks/useManualCondenseWait"
+import { useChatDraftPersistence } from "./hooks/useChatDraftPersistence"
 
 export interface ChatViewProps {
 	isHidden: boolean
@@ -856,6 +857,19 @@ const ChatViewComponent: React.ForwardRefRenderFunction<ChatViewRef, ChatViewPro
 		inputValueRef.current = value
 		setInputValue(value)
 	}, [])
+
+	const getDraftSegments = useCallback(() => segmentsRef.current ?? userSegments(inputValueRef.current), [])
+	const restoreDraft = useCallback(
+		(text: string, segments: MentionSegment[] | undefined) => {
+			if (segments && joinSegments(segments) === text) {
+				setInputValueWithSegments(text, segments)
+			} else {
+				setInputValueGenerated(text)
+			}
+		},
+		[setInputValueWithSegments, setInputValueGenerated],
+	)
+	useChatDraftPersistence(inputValue, getDraftSegments, restoreDraft)
 
 	// Handle stop button click from textarea
 	const handleStopTask = useCallback(() => {

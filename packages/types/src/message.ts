@@ -388,6 +388,14 @@ export const mentionSegmentSchema = z.object({
 
 export type MentionSegment = z.infer<typeof mentionSegmentSchema>
 
+/** The unsent text of the chat box. Absent `segments` means all generated. */
+export const chatDraftSchema = z.object({
+	text: z.string(),
+	segments: z.array(mentionSegmentSchema).optional(),
+})
+
+export type ChatDraft = z.infer<typeof chatDraftSchema>
+
 /**
  * QueuedMessage
  */

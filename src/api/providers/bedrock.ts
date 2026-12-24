@@ -123,6 +123,8 @@ export function formatStopDetails(fields: Record<string, unknown> | undefined): 
  */
 const PROGRESS_UPDATE_MODEL_PATTERNS = [
 	"opus-5-5", // Claude Opus 5.5
+	"opus-5-6", // Claude Opus 5.6
+	"sonnet-5-6", // Claude Sonnet 5.6 (Sonnet 5.5 uses `between_tools` instead, which 5.6 rejects)
 	"fable-5", // Claude Fable 5 and 5.1
 	"mythos-5-1", // Claude Mythos 5.1
 ] as const
@@ -139,23 +141,27 @@ const THINKING_DISPLAY_UPDATES_BETA = "thinking-display-updates-2026-08-18"
  *
  * Bedrock accepted round-tripped `reasoningContent` blocks for Opus 5.5, Fable 5 and Fable 5.1
  * in a live test (2026-09-27). The other models are here because AWS documents preserved thinking
- * for them; Mythos 5.1, Mythos 5.2, Fable 5.2, Sonnet 5.5 and Haiku 5.5 weren't tested.
+ * for them; Mythos 5.1, Mythos 5.2, Fable 5.2, Opus 5.6, Sonnet 5.5, Sonnet 5.6
+ * and Haiku 5.5 weren't tested.
  */
 const THINKING_ROUND_TRIP_MODEL_PATTERNS = [
 	"opus-5-5", // Claude Opus 5.5
+	"opus-5-6", // Claude Opus 5.6
 	"fable-5", // Claude Fable 5, 5.1 and 5.2
 	"mythos-5-1", // Claude Mythos 5.1
 	"mythos-5-2", // Claude Mythos 5.2
 	"sonnet-5-5", // Claude Sonnet 5.5
+	"sonnet-5-6", // Claude Sonnet 5.6
 	"haiku-5-5", // Claude Haiku 5.5
 ] as const
 
 /**
- * Fable 5.2, Mythos 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 bind each thinking block
- * to the conversation prefix before it: an edited system prompt, tool list or earlier message
+ * Fable 5.2, Mythos 5.2, Opus 5.6, Sonnet 5.6, Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5
+ * bind each thinking block to the conversation prefix before it: an edited system prompt, tool list or earlier message
  * makes the block invalid. Zoo edits the prefix (condensing, mode switches, environment details),
  * so `drop_block` asks the API to drop invalid blocks rather than reject the request.
- * By default the API rejects it on Fable 5.2 and Mythos 5.2, and on the others for AWS accounts
+ * By default the API rejects it on Fable 5.2, Mythos 5.2, Opus 5.6 and Sonnet 5.6,
+ * and on the others for AWS accounts
  * that first used Claude on Bedrock on or after 2026-08-31.
  * It's sent to every round-trip model, not only those:
  * AWS says Mythos 5.1 "records the same signature but doesn't run" the check,
@@ -675,7 +681,7 @@ export class AwsBedrockHandler extends BaseProvider implements SingleCompletionH
 			}
 		} else if ((BEDROCK_THINKING_DISABLE_MODEL_IDS as readonly string[]).includes(baseModelId)) {
 			// Omitting thinking enables it by default on these models. Adaptive-only
-			// models (Fable 5/5.1, Opus 5.5) reject "disabled", so they keep the omit behavior.
+			// models (Fable 5/5.1, Opus 5.5/5.6, Sonnet 5.6) reject "disabled", so they keep the omit behavior.
 			additionalModelRequestFields = { thinking: { type: "disabled" } }
 		} else if (this.writesProgressUpdates(modelConfig.id)) {
 			// Omitting `thinking` doesn't turn thinking off on these models (they reject "disabled"),

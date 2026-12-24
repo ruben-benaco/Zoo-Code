@@ -180,6 +180,29 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 		description: "Claude Sonnet 5.5 is the best combination of speed and intelligence for everyday tasks.",
 	},
+	"anthropic.claude-sonnet-5-6": {
+		// Limits and cache checkpoints per the AWS Bedrock model card:
+		// https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-6.html
+		maxTokens: 128_000,
+		supportsMaxTokens: true,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		promptCacheTtlSupport: ["5m", "1h"],
+		supportsReasoningBudget: true,
+		supportsReasoningBinary: true,
+		supportsTemperature: false,
+		inputPrice: 2.0,
+		outputPrice: 10.0,
+		cacheWritesPrice: 2.5,
+		cacheWritesPrice1h: 4,
+		cacheReadsPrice: 0.1,
+		minTokensPerCachePoint: 512,
+		maxCachePoints: 4,
+		cachableFields: ["system", "messages", "tools"],
+		description:
+			"Claude Sonnet 5.6 is the best combination of speed and intelligence for everyday tasks. Requires cross-region or global inference.",
+	},
 	"amazon.nova-pro-v1:0": {
 		maxTokens: 5000,
 		contextWindow: 300_000,
@@ -417,6 +440,30 @@ export const bedrockModels = {
 		cachableFields: ["system", "messages", "tools"],
 		description:
 			"Claude Opus 5.5 is Anthropic's most capable model for complex agentic coding and enterprise work.",
+	},
+	"anthropic.claude-opus-5-6": {
+		// Limits and cache checkpoints per the AWS Bedrock model card:
+		// https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-6.html
+		// It also requires data retention mode `aws_review`, unless AWS approved the account for zero data retention.
+		maxTokens: 128_000,
+		supportsMaxTokens: true,
+		contextWindow: 1_000_000,
+		supportsImages: true,
+		supportsPromptCache: true,
+		promptCacheTtlSupport: ["5m", "1h"],
+		supportsReasoningBudget: true,
+		supportsReasoningBinary: true,
+		supportsTemperature: false,
+		inputPrice: 4.0,
+		outputPrice: 20.0,
+		cacheWritesPrice: 5.0,
+		cacheWritesPrice1h: 8,
+		cacheReadsPrice: 0.2,
+		minTokensPerCachePoint: 512,
+		maxCachePoints: 4,
+		cachableFields: ["system", "messages", "tools"],
+		description:
+			"Claude Opus 5.6 is built for long-running agentic coding and knowledge work. Requires cross-region or global inference, and a data retention mode that permits it on the AWS account.",
 	},
 	"anthropic.claude-haiku-5-5": {
 		// 128K max output tokens, 1M native context window, 512-token minimum per
@@ -858,7 +905,7 @@ export const BEDROCK_1M_CONTEXT_MODEL_IDS = [
 
 // Amazon Bedrock models whose adaptive thinking is on by default and must be
 // turned off with an explicit `thinking: { type: "disabled" }`. Adaptive-only
-// models (Fable 5/5.1, Opus 5.5) reject that field with a 400, so they are
+// models (Fable 5/5.1, Opus 5.5/5.6, Sonnet 5.6) reject that field with a 400, so they are
 // intentionally absent.
 // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5.html
 // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5.html
@@ -881,12 +928,14 @@ export const BEDROCK_THINKING_DISABLE_MODEL_IDS = [
 // - Claude Sonnet 4.6
 // - Claude Sonnet 5
 // - Claude Sonnet 5.5
+// - Claude Sonnet 5.6 (cross-region inference only)
 // - Claude Haiku 4.5
 // - Claude Opus 4.5
 // - Claude Opus 4.6
 // - Claude Opus 4.7
 // - Claude Opus 5
 // - Claude Opus 5.5
+// - Claude Opus 5.6 (cross-region inference only)
 // - Claude Haiku 5.5
 // - Claude Fable 5 and 5.1 (cross-region inference only — can only be used through an inference profile)
 export const BEDROCK_GLOBAL_INFERENCE_MODEL_IDS = [
@@ -896,6 +945,7 @@ export const BEDROCK_GLOBAL_INFERENCE_MODEL_IDS = [
 	"anthropic.claude-sonnet-4-6",
 	"anthropic.claude-sonnet-5",
 	"anthropic.claude-sonnet-5-5",
+	"anthropic.claude-sonnet-5-6",
 	"anthropic.claude-haiku-4-5-20251001-v1:0",
 	"anthropic.claude-opus-4-5-20251101-v1:0",
 	"anthropic.claude-opus-4-6-v1",
@@ -903,6 +953,7 @@ export const BEDROCK_GLOBAL_INFERENCE_MODEL_IDS = [
 	"anthropic.claude-opus-4-8",
 	"anthropic.claude-opus-5",
 	"anthropic.claude-opus-5-5",
+	"anthropic.claude-opus-5-6",
 	"anthropic.claude-haiku-5-5",
 	"anthropic.claude-fable-5-1",
 	"anthropic.claude-fable-5",

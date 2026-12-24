@@ -17,6 +17,8 @@ describe("bedrockModels adaptive-thinking output ceilings", () => {
 	it.each([
 		["anthropic.claude-opus-5", ADAPTIVE_THINKING_MAX_OUTPUT_TOKENS],
 		["anthropic.claude-opus-5-5", ADAPTIVE_THINKING_MAX_OUTPUT_TOKENS],
+		["anthropic.claude-opus-5-6", ADAPTIVE_THINKING_MAX_OUTPUT_TOKENS],
+		["anthropic.claude-sonnet-5-6", ADAPTIVE_THINKING_MAX_OUTPUT_TOKENS],
 		["anthropic.claude-sonnet-5", ADAPTIVE_THINKING_MAX_OUTPUT_TOKENS],
 		["anthropic.claude-fable-5", ADAPTIVE_THINKING_MAX_OUTPUT_TOKENS],
 		["anthropic.claude-fable-5-1", ADAPTIVE_THINKING_MAX_OUTPUT_TOKENS],
@@ -59,6 +61,8 @@ describe("bedrockModels adaptive-thinking output ceilings", () => {
 		["anthropic.claude-opus-4-8"],
 		["anthropic.claude-opus-5"],
 		["anthropic.claude-opus-5-5"],
+		["anthropic.claude-opus-5-6"],
+		["anthropic.claude-sonnet-5-6"],
 		["anthropic.claude-sonnet-5"],
 		["anthropic.claude-fable-5"],
 		["anthropic.claude-fable-5-1"],

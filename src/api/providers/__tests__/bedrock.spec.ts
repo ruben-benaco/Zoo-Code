@@ -312,6 +312,9 @@ describe("AwsBedrockHandler", () => {
 
 		it.each([
 			["anthropic.claude-opus-5-5", true],
+			["anthropic.claude-opus-5-6", true],
+			["anthropic.claude-sonnet-5-6", true],
+			["anthropic.claude-sonnet-5-5", false],
 			["anthropic.claude-3-5-sonnet-20241022-v2:0", false],
 		])("flags whether %s returns text between tool calls only as a summary", (apiModelId, expected) => {
 			const modelHandler = new AwsBedrockHandler({
@@ -1368,6 +1371,49 @@ describe("AwsBedrockHandler", () => {
 			expect(model.id).toBe("global.anthropic.claude-opus-5-5")
 		})
 
+		it.each([
+			["anthropic.claude-opus-5-6", 4.0, 20.0, 5.0, 8.0, 0.2],
+			["anthropic.claude-sonnet-5-6", 2.0, 10.0, 2.5, 4.0, 0.1],
+		])("should return %s model info", (apiModelId, input, output, write5m, write1h, read) => {
+			const handler = new AwsBedrockHandler({
+				apiModelId,
+				awsAccessKey: "test",
+				awsSecretKey: "test",
+				awsRegion: "us-east-1",
+			})
+
+			const model = handler.getModel()
+			expect(model.info).toMatchObject({
+				maxTokens: 128_000,
+				contextWindow: 1_000_000,
+				inputPrice: input,
+				outputPrice: output,
+				cacheWritesPrice: write5m,
+				cacheWritesPrice1h: write1h,
+				cacheReadsPrice: read,
+				minTokensPerCachePoint: 512,
+				supportsTemperature: false,
+			})
+			expect(model.maxTokens).toBe(128_000)
+		})
+
+		it.each([
+			["anthropic.claude-opus-5-6", { awsUseGlobalInference: true }, "global.anthropic.claude-opus-5-6"],
+			["anthropic.claude-opus-5-6", { awsUseCrossRegionInference: true }, "us.anthropic.claude-opus-5-6"],
+			["anthropic.claude-sonnet-5-6", { awsUseGlobalInference: true }, "global.anthropic.claude-sonnet-5-6"],
+			["anthropic.claude-sonnet-5-6", { awsUseCrossRegionInference: true }, "us.anthropic.claude-sonnet-5-6"],
+		])("routes %s with %o through %s", (apiModelId, routing, expectedId) => {
+			const handler = new AwsBedrockHandler({
+				apiModelId,
+				awsAccessKey: "test",
+				awsSecretKey: "test",
+				awsRegion: "us-east-1",
+				...routing,
+			})
+
+			expect(handler.getModel().id).toBe(expectedId)
+		})
+
 		it("should return Claude Haiku 5.5 model info", () => {
 			const handler = new AwsBedrockHandler({
 				apiModelId: "anthropic.claude-haiku-5-5",
@@ -2367,6 +2413,9 @@ describe("AwsBedrockHandler", () => {
 			"anthropic.claude-fable-5-1",
 			"anthropic.claude-opus-5-5",
 			"global.anthropic.claude-opus-5-5",
+			"global.anthropic.claude-opus-5-6",
+			// Unlike Sonnet 5.5, Sonnet 5.6 rejects `between_tools`.
+			"global.anthropic.claude-sonnet-5-6",
 		])("requests progress-update text for adaptive-only %s when reasoning is disabled", async (apiModelId) => {
 			// These models reject thinking.type "disabled" and think anyway; the default display leaves progress updates empty.
 			const provider = new AwsBedrockHandler({
@@ -2390,25 +2439,28 @@ describe("AwsBedrockHandler", () => {
 			expect(commandArg.inferenceConfig?.temperature).toBeUndefined()
 		})
 
-		it.each(["global.anthropic.claude-opus-5-5", "anthropic.claude-fable-5", "anthropic.claude-fable-5-1"])(
-			"sends drop_block with its beta when reasoning is enabled on %s",
-			async (apiModelId) => {
-				const provider = new AwsBedrockHandler({
-					apiModelId,
-					enableReasoningEffort: true,
-					modelMaxTokens: 32_000,
-				})
-				await collectStream(provider.createMessage("System prompt", messages))
+		it.each([
+			"global.anthropic.claude-opus-5-5",
+			"global.anthropic.claude-opus-5-6",
+			"global.anthropic.claude-sonnet-5-6",
+			"anthropic.claude-fable-5",
+			"anthropic.claude-fable-5-1",
+		])("sends drop_block with its beta when reasoning is enabled on %s", async (apiModelId) => {
+			const provider = new AwsBedrockHandler({
+				apiModelId,
+				enableReasoningEffort: true,
+				modelMaxTokens: 32_000,
+			})
+			await collectStream(provider.createMessage("System prompt", messages))
 
-				const additionalFields = mockConverseStreamCommand.mock.calls[0][0].additionalModelRequestFields as
-					{ thinking?: unknown; anthropic_beta?: string[] } | undefined
-				expect(additionalFields?.thinking).toMatchObject({
-					display: "summarized",
-					block_binding: { prefix_mismatch_behavior: "drop_block" },
-				})
-				expect(additionalFields?.anthropic_beta).toContain("thinking-binding-controls-2026-08-01")
-			},
-		)
+			const additionalFields = mockConverseStreamCommand.mock.calls[0][0].additionalModelRequestFields as
+				{ thinking?: unknown; anthropic_beta?: string[] } | undefined
+			expect(additionalFields?.thinking).toMatchObject({
+				display: "summarized",
+				block_binding: { prefix_mismatch_behavior: "drop_block" },
+			})
+			expect(additionalFields?.anthropic_beta).toContain("thinking-binding-controls-2026-08-01")
+		})
 
 		it.each(["anthropic.claude-opus-4-8", "anthropic.claude-opus-5"])(
 			"leaves block_binding out for %s, which does not bind thinking to the prefix",
@@ -2622,6 +2674,10 @@ describe("AwsBedrockHandler", () => {
 			["anthropic.claude-sonnet-5-5", false, false],
 			["anthropic.claude-haiku-5-5", true, true],
 			["anthropic.claude-haiku-5-5", false, false],
+			["anthropic.claude-opus-5-6", true, true],
+			["anthropic.claude-opus-5-6", false, true],
+			["anthropic.claude-sonnet-5-6", true, true],
+			["anthropic.claude-sonnet-5-6", false, true],
 		])(
 			"%s with reasoning enabled=%s sends thinking blocks back: %s (block_binding needs adaptive thinking)",
 			async (apiModelId, enableReasoningEffort, sendsBack) => {
